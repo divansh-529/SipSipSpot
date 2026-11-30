@@ -13,3 +13,4 @@ backups/
 *.tsbuildinfo
 release/
 demo/.data/
+android/github-secrets.txt
