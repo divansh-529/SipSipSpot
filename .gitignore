@@ -1,0 +1,15 @@
+node_modules
+dist
+dev-dist
+.env
+.env.local
+*.keystore
+*.jks
+android/app/release
+android/.gradle
+android/app/build
+android/build
+backups/
+*.tsbuildinfo
+release/
+demo/.data/

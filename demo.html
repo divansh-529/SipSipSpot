@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sip Sip Spot Test Lab</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <style>
+    :root {
+      --brand: #7c4a2d; --brand-dark: #4a2c1d; --brand-soft: #f2e6d8; --bg: #efe9e1; --panel: #ffffff;
+      --ink: #1c1917; --muted: #78716c; --line: #e7e5e4;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); min-height: 100vh; }
+    header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--brand-dark); color: #fff; flex-wrap: wrap; }
+    header img { width: 30px; height: 30px; }
+    header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+    header .spacer { flex: 1; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    select, button { font: inherit; font-size: 14px; border-radius: 10px; border: 1px solid transparent; background: #fff; color: var(--ink); padding: 7px 12px; cursor: pointer; }
+    button.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.35); }
+    button:disabled { opacity: .6; cursor: wait; }
+    .who { display: inline-flex; gap: 4px; background: rgba(255,255,255,.12); padding: 4px; border-radius: 12px; }
+    .who label { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
+    .who input { accent-color: #f2e6d8; }
+
+    .steps { display: flex; gap: 12px; padding: 14px 20px 0; flex-wrap: wrap; justify-content: center; }
+    .step { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: 14px; max-width: 320px; }
+    .step b.n { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: #fff; align-items: center; justify-content: center; font-size: 12px; margin-right: 6px; }
+    .note { text-align: center; font-size: 13px; color: var(--muted); padding: 8px 20px 0; }
+    .note code { background: var(--brand-soft); padding: 1px 6px; border-radius: 6px; }
+
+    .stage { display: flex; gap: 28px; justify-content: center; flex-wrap: wrap; align-items: flex-start; padding: 18px 20px 30px; }
+    .device { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .device .bar { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 600; }
+    .device .bar button { padding: 3px 10px; font-size: 13px; border: 1px solid #d6d3d1; font-weight: 400; }
+    .frame-wrap { position: relative; }
+    .phone { position: absolute; left: 0; top: 0; background: #1c1917; border-radius: 44px; padding: 12px; box-shadow: 0 20px 50px rgba(28,25,23,.25), inset 0 0 0 2px #44403c; transform-origin: top left; }
+    .phone.tablet { border-radius: 28px; padding: 16px; }
+    .phone .screen { position: relative; border-radius: 32px; overflow: hidden; background: #faf7f2; }
+    .phone.tablet .screen { border-radius: 14px; }
+    .phone .notch { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 90px; height: 22px; background: #1c1917; border-radius: 999px; z-index: 2; pointer-events: none; }
+    .phone.tablet .notch { display: none; }
+    .phone iframe { display: block; border: 0; background: #faf7f2; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="./icon.svg" alt="" />
+    <h1>Sip Sip Spot · Test lab</h1>
+    <span class="spacer"></span>
+    <div class="controls">
+      <div class="who" id="who"></div>
+      <select id="device" aria-label="Phone size">
+        <option value="360x740">Small phone</option>
+        <option value="390x844" selected>Normal phone</option>
+        <option value="412x915">Big phone</option>
+        <option value="768x1024">Tablet</option>
+      </select>
+      <button class="ghost" id="reloadAll" title="Reload all phones">↻ Refresh</button>
+      <button class="ghost" id="reset" title="Wipe everything and start again with example data">Reset demo</button>
+    </div>
+  </header>
+
+  <div class="steps">
+    <div class="step"><b class="n">1</b>On the <b>Developer</b> phone, open <b>Developer</b> and switch on a function (e.g. <i>Sales</i>) for Divansh.</div>
+    <div class="step"><b class="n">2</b>Press <b>↻ Refresh</b>. Divansh’s phone now shows only that function.</div>
+    <div class="step"><b class="n">3</b>Try “Create account” on a phone’s login screen: the new login waits until the Developer approves it.</div>
+  </div>
+  <p class="note" id="note"></p>
+
+  <section class="stage" id="stage"></section>
+
+  <script>
+    const PEOPLE = [
+      { key: 'developer', name: 'Developer' },
+      { key: 'divansh', name: 'Divansh' },
+      { key: 'anurag', name: 'Anurag' },
+    ]
+    const $ = id => document.getElementById(id)
+    const store = {
+      get: (k, d) => { try { const v = localStorage.getItem('lab2-' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
+      set: (k, v) => { try { localStorage.setItem('lab2-' + k, JSON.stringify(v)) } catch {} },
+    }
+    let shown = store.get('shown', ['developer', 'divansh'])
+
+    $('who').innerHTML = PEOPLE.map(p => `<label><input type="checkbox" value="${p.key}" ${shown.includes(p.key) ? 'checked' : ''}/> ${p.name}</label>`).join('')
+    $('who').addEventListener('change', () => {
+      shown = [...$('who').querySelectorAll('input:checked')].map(i => i.value)
+      store.set('shown', shown); renderPhones()
+    })
+
+    function renderPhones() {
+      const [w, h] = $('device').value.split('x').map(Number)
+      const tablet = w >= 600
+      $('stage').innerHTML = PEOPLE.filter(p => shown.includes(p.key)).map(p => `
+        <div class="device">
+          <div class="bar">${p.name}
+            <button data-reload="${p.key}">↻</button>
+            <button data-logout="${p.key}" title="Sign out (to try Create account)">Sign out</button></div>
+          <div class="frame-wrap">
+            <div class="phone ${tablet ? 'tablet' : ''}" data-phone>
+              <div class="screen"><div class="notch"></div>
+                <iframe data-key="${p.key}" title="${p.name}" width="${w}" height="${h}" src="./?as=${p.key}#/"></iframe>
+              </div>
+            </div>
+          </div>
+        </div>`).join('') || '<p class="note">Tick at least one person above.</p>'
+      fit()
+    }
+    function fit() {
+      const [w, h] = $('device').value.split('x').map(Number)
+      const pad = w >= 600 ? 32 : 24
+      const avail = window.innerHeight - $('stage').getBoundingClientRect().top - 50
+      const scale = Math.max(0.45, Math.min(1, avail / (h + pad)))
+      document.querySelectorAll('[data-phone]').forEach(el => {
+        el.style.transform = `scale(${scale})`
+        el.parentElement.style.width = (w + pad) * scale + 'px'
+        el.parentElement.style.height = (h + pad) * scale + 'px'
+      })
+    }
+    const frames = () => [...document.querySelectorAll('iframe[data-key]')]
+    const reloadAll = () => frames().forEach(f => f.contentWindow.location.reload())
+    $('stage').addEventListener('click', e => {
+      const r = e.target.dataset.reload, l = e.target.dataset.logout
+      if (r) frames().find(f => f.dataset.key === r)?.contentWindow.location.reload()
+      if (l) {
+        try { localStorage.removeItem('sss-demo-' + l) } catch {}
+        const f = frames().find(x => x.dataset.key === l)
+        f.src = './?as=' + l + '-new#/'   // separate session, no auto sign-in -> login screen
+      }
+    })
+
+    $('reset').addEventListener('click', async () => {
+      if (!confirm('Wipe ALL demo data and start again with example data? Partners go back to having no functions.')) return
+      $('reset').disabled = true
+      try {
+        const r = await fetch('/demo-api/reset?sample=1', { method: 'POST' })
+        if (!r.ok) throw new Error((await r.json()).message)
+        PEOPLE.forEach(p => { try { localStorage.removeItem('sss-demo-' + p.key + '-new') } catch {} })
+        renderPhones()
+      } catch (e) { alert('Reset failed: ' + e.message) }
+      finally { $('reset').disabled = false }
+    })
+
+    fetch('/demo-api/info').then(r => r.json()).then(d => {
+      $('note').innerHTML = `Logins: ${d.users.map(u => `<code>${u.email}</code>`).join(' ')} · password <code>${d.password}</code>` +
+        (d.lan.length ? ` · On your phone (same Wi-Fi): <code>${d.lan[0]}</code>` : '')
+    }).catch(() => { $('note').textContent = 'Demo server not reachable. Is `npm run demo` running?' })
+
+    $('device').value = store.get('device', '390x844')
+    $('device').addEventListener('change', () => { store.set('device', $('device').value); renderPhones() })
+    $('reloadAll').addEventListener('click', reloadAll)
+    window.addEventListener('resize', fit)
+    renderPhones()
+  </script>
+</body>
+</html>
