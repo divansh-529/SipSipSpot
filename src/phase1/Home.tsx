@@ -10,15 +10,26 @@ import { errorMessage } from '@/lib/errors'
 import { useMe } from '@/hooks/useAuth'
 import { Button, ErrorBox, Sheet, Spinner, cn } from '@/components/ui'
 import AddExpense from './AddExpense'
+import StaffTab, { BottomButton } from './Staff'
 import { PARTNERS, partnerFor, pinPassword, useFeed, useLiveExpenses, useNames, useTotals, type Post } from './data'
 import {
   VERSION_CODE, dismissedUpdate, downloadUpdate, isNative, lastSeen, setupPush, signOut, useUpdate, type Release,
 } from './native'
 
+type Tab = 'expenses' | 'staff'
+
 export default function Home() {
   const { uid, profile } = useMe()
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
+  const [tab, setTab] = useState<Tab>(() => {
+    try { return localStorage.getItem('sss_tab') === 'staff' ? 'staff' : 'expenses' } catch { return 'expenses' }
+  })
+  const pickTab = (t: Tab) => {
+    setTab(t)
+    try { localStorage.setItem('sss_tab', t) } catch { /* ignore */ }
+    window.scrollTo(0, 0)
+  }
   const [menu, setMenu] = useState(false)
   const [push, setPush] = useState<'on' | 'denied' | 'unavailable' | null>(null)
   const me = profile.full_name.split(' ')[0]
@@ -52,6 +63,15 @@ export default function Home() {
             <MoreVertical className="size-4 text-stone-500" />
           </button>
         </div>
+        <div className="mx-auto flex max-w-lg gap-1 px-4 pb-2">
+          {(['expenses', 'staff'] as const).map(t => (
+            <button key={t} onClick={() => pickTab(t)}
+              className={cn('flex-1 rounded-xl py-2 text-sm font-semibold',
+                tab === t ? 'bg-brand-600 text-white' : 'bg-stone-100 text-stone-600 active:bg-stone-200')}>
+              {t === 'expenses' ? 'Expenses' : 'Staff'}
+            </button>
+          ))}
+        </div>
       </header>
 
       <main className="mx-auto max-w-lg px-4 pb-32 pt-4">
@@ -62,18 +82,14 @@ export default function Home() {
             <span>Notifications are off, so you won’t hear when {partnerName} posts. Turn them on in Android Settings → Apps → Sip Sip Spot → Notifications.</span>
           </div>
         )}
-        <Totals uid={uid} />
-        <Feed uid={uid} seenBefore={seenBefore} />
+        {tab === 'staff' ? <StaffTab /> : (
+          <>
+            <Totals uid={uid} />
+            <Feed uid={uid} seenBefore={seenBefore} />
+            <BottomButton onClick={() => setAdding(true)}><Plus className="size-6" /> Add expense</BottomButton>
+          </>
+        )}
       </main>
-
-      <div className="pb-safe pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-surface via-surface/90 to-transparent pt-6">
-        <div className="mx-auto max-w-lg px-4 pb-4">
-          <button onClick={() => setAdding(true)}
-            className="pointer-events-auto flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 text-lg font-semibold text-white shadow-lg active:bg-brand-700">
-            <Plus className="size-6" /> Add expense
-          </button>
-        </div>
-      </div>
 
       {adding && <AddExpense uid={uid} partnerName={partnerName} onClose={() => setAdding(false)} />}
       {menu && <Menu me={me} push={push} onClose={() => setMenu(false)} />}
