@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { format, isToday, isYesterday, parseISO } from 'date-fns'
 import { iso } from '@/lib/dates'
 import {
-  BellOff, Download, KeyRound, Landmark, LogOut, Menu as MenuIcon, MoreVertical, Plus, Receipt, Trash2, Users, X,
+  BellOff, Download, KeyRound, Landmark, LogOut, Menu as MenuIcon, MoreVertical, PieChart, Plus, Receipt, Trash2, Users, X, Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase, isDemo } from '@/lib/supabase'
@@ -14,6 +14,8 @@ import { Button, ErrorBox, Sheet, Spinner, cn } from '@/components/ui'
 import AddExpense from './AddExpense'
 import StaffTab, { BottomButton } from './Staff'
 import InvestmentsTab from './Investments'
+import BillsTab from './Bills'
+import MonthlyTotalTab from './MonthlyTotal'
 import { PARTNERS, partnerFor, pinPassword, useFeed, useLiveExpenses, useNames, useTotals, type Post } from './data'
 import {
   VERSION_CODE, dismissedUpdate, downloadUpdate, isNative, lastSeen, setupPush, signOut, useUpdate, type Release,
@@ -21,8 +23,10 @@ import {
 
 const PAGES = [
   { key: 'expenses', label: 'Expenses', icon: Receipt },
+  { key: 'bills', label: 'Monthly bills', icon: Zap },
   { key: 'staff', label: 'Staff', icon: Users },
   { key: 'investments', label: 'Investments', icon: Landmark },
+  { key: 'total', label: 'Monthly total', icon: PieChart },
 ] as const
 type Tab = (typeof PAGES)[number]['key']
 
@@ -121,7 +125,8 @@ export default function Home() {
             <span>Notifications are off, so you won’t hear when {partnerName} posts. Turn them on in Android Settings → Apps → Sip Sip Spot → Notifications.</span>
           </div>
         )}
-        {tab === 'staff' ? <StaffTab /> : tab === 'investments' ? <InvestmentsTab /> : (
+        {tab === 'staff' ? <StaffTab /> : tab === 'investments' ? <InvestmentsTab />
+          : tab === 'bills' ? <BillsTab /> : tab === 'total' ? <MonthlyTotalTab /> : (
           <>
             <Totals uid={uid} />
             <Feed uid={uid} seenBefore={seenBefore} />
