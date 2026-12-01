@@ -1,15 +1,26 @@
-# Free alternative to installing Android Studio: GitHub builds the APK in the cloud.
-# Push this project to a PRIVATE GitHub repo, then Actions -> "Build Android APK" -> Run workflow.
-# Download the APK from the run's "Artifacts" section.
+# GitHub builds the Android APK in the cloud (no Android Studio needed).
+# Runs on every push to main, or by hand: Actions -> "Build Android APK" -> Run workflow.
+# The APK is also in the run's "Artifacts" section.
 #
-# Optional repository secrets (Settings -> Secrets and variables -> Actions):
-#   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY  -> bake the connection in (otherwise the app asks once)
+# Repository secrets (Settings -> Secrets and variables -> Actions):
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
-#     -> signed release APK that can be updated in place. Without them you get a debug APK.
+#     -> signed release APK that installs over the previous one. Without them you get a debug APK.
+#   SUPABASE_SERVICE_ROLE_KEY (optional)
+#     -> each signed build is uploaded to Supabase and the app shows "Update available".
+#   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (optional) -> override .env.production
 name: Build Android APK
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+env:
+  VERSION_CODE: ${{ github.run_number }}
 
 jobs:
   apk:
@@ -26,10 +37,14 @@ jobs:
           java-version: 21
       - run: npm ci
       - name: Build web app
-        run: npm run build
+        run: |
+          # empty secrets must not override .env.production
+          [ -n "$URL" ] && export VITE_SUPABASE_URL="$URL"
+          [ -n "$KEY" ] && export VITE_SUPABASE_ANON_KEY="$KEY"
+          npm run build
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+          KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       - run: npx cap sync android
       - name: Prepare signing key
         env:
@@ -45,8 +60,6 @@ jobs:
           EOF
       - name: Build APK
         working-directory: android
-        env:
-          VERSION_CODE: ${{ github.run_number }}
         run: |
           chmod +x gradlew
           if [ -f keystore.properties ]; then ./gradlew assembleRelease; else ./gradlew assembleDebug; fi
@@ -56,3 +69,40 @@ jobs:
         with:
           name: SipSipSpot-apk
           path: release/SipSipSpot.apk
+
+      # Upload to Supabase so installed apps offer the update (signed builds only:
+      # a debug APK can't be installed over the release app).
+      - name: Publish update to the app
+        env:
+          SB_SECRET: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SB_URL_SECRET: ${{ secrets.VITE_SUPABASE_URL }}
+        if: ${{ env.SB_SECRET != '' && hashFiles('android/keystore.properties') != '' }}
+        run: |
+          set -euo pipefail
+          SB_URL="${SB_URL_SECRET:-$(grep '^VITE_SUPABASE_URL=' .env.production | cut -d= -f2- | tr -d '\r')}"
+          SB_URL="${SB_URL%/}"
+          # New-style secret keys (sb_secret_...) go only in "apikey"; legacy JWT keys also as Bearer.
+          AUTH=(-H "apikey: $SB_SECRET")
+          [[ "$SB_SECRET" != sb_* ]] && AUTH+=(-H "Authorization: Bearer $SB_SECRET")
+          FILE="SipSipSpot-$VERSION_CODE.apk"
+
+          curl -fsS -X POST "$SB_URL/storage/v1/object/app-releases/$FILE" "${AUTH[@]}" \
+            -H "Content-Type: application/vnd.android.package-archive" -H "x-upsert: true" \
+            --data-binary @release/SipSipSpot.apk > /dev/null
+
+          NOTES="$(git log -1 --pretty=%B | head -c 500)"
+          jq -n --argjson code "$VERSION_CODE" --arg name "1.$VERSION_CODE" \
+                --arg url "$SB_URL/storage/v1/object/public/app-releases/$FILE" --arg notes "$NOTES" \
+                '{version_code: $code, version_name: $name, apk_url: $url, notes: $notes}' |
+          curl -fsS -X POST "$SB_URL/rest/v1/app_releases" "${AUTH[@]}" \
+            -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" -d @-
+
+          # keep only the 3 newest APKs (free storage is 1 GB)
+          OLD=$(curl -fsS -X POST "$SB_URL/storage/v1/object/list/app-releases" "${AUTH[@]}" -H "Content-Type: application/json" \
+                  -d '{"prefix":"","limit":100,"sortBy":{"column":"created_at","order":"desc"}}' |
+                jq -c '[.[3:][] | .name]')
+          if [ "$OLD" != "[]" ]; then
+            jq -n --argjson p "$OLD" '{prefixes: $p}' |
+            curl -fsS -X DELETE "$SB_URL/storage/v1/object/app-releases" "${AUTH[@]}" -H "Content-Type: application/json" -d @- > /dev/null
+          fi
+          echo "Published version 1.$VERSION_CODE"

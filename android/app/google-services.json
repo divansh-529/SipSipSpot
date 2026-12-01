@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "500864857738",
+    "project_id": "sipsipspot-bf6a9",
+    "storage_bucket": "sipsipspot-bf6a9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:500864857738:android:8feb7b247677f5dada1f73",
+        "android_client_info": {
+          "package_name": "com.sipsipspot.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDeTs2lkaX3SWmQ3VaJ7cfXDFQojo7J7GQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

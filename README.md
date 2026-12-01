@@ -1,5 +1,31 @@
 # Sip Sip Spot: café management app
 
+> **Phase 1 is live: expense posting only.** Divansh and Anurag sign in with a name + 4-digit PIN and post what they bought (item names + prices). The other person gets a push notification. Each push to `main` builds a new APK, and the app shows an "Update available" popup.
+> The phase-1 code is in `src/phase1/`. The full café app (sales, stock, purchases…) is still in `src/App.tsx` for later phases: switch the import in `src/main.tsx` back to bring it in.
+
+## Phase 1 setup (one time)
+
+**1. Create the two logins.** Supabase → **Authentication → Users → Add user → Create new user**, tick **Auto Confirm User**:
+| Email | Password |
+|---|---|
+| `divansh@sipsipspot.app` | `pin-` + a 4-digit PIN, e.g. `pin-1234` |
+| `anurag@sipsipspot.app` | `pin-` + a 4-digit PIN |
+
+Each of you can change your PIN later from the app menu. Then go to **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**.
+
+**2. Database.** Supabase → **SQL Editor**: paste `supabase/migrations/006_phase1_expenses.sql` and **Run**. The result should list Divansh and Anurag with `active = true`.
+
+**3. Push notifications (Firebase, free).**
+1. <https://console.firebase.google.com> → **Create a project** (Analytics off).
+2. Add app → **Android**, package name `com.sipsipspot.app` → **Download google-services.json** → save it as `android/app/google-services.json` and commit it.
+3. Firebase **Project settings → Service accounts → Generate new private key**. A JSON file downloads.
+4. Supabase → **Edge Functions → Secrets** → add `FCM_SERVICE_ACCOUNT`, and paste the *whole* content of that JSON file as the value. Then delete the downloaded file.
+5. Supabase → **Edge Functions → Deploy a new function → Via editor**, name it `notify-expense`, paste `supabase/functions/notify-expense/index.ts`, **Deploy**. In the function's **Details**, turn **Verify JWT** off (the function checks the login itself).
+
+**4. Update popup.** Supabase → **Project Settings → API Keys** → copy the **secret** key (or the legacy `service_role` key). GitHub → **Settings → Secrets and variables → Actions** → new secret `SUPABASE_SERVICE_ROLE_KEY`. Never put this key in the app or in a file.
+
+**5. Install.** Push to `main` (or run **Actions → Build Android APK**). Install that first APK by hand from the run's *Artifacts*. After that, every push builds a new version and both phones show **Update available**. The commit message is shown as the "what's new" text.
+
 A private app for the two partners (Divansh and Anurag) to record sales, expenses, purchases, stock, bills and partner money. It works in a phone browser, can be installed as a web app (PWA), and also ships as an Android APK. It costs ₹0 to run.
 
 | Part | Uses | Cost |

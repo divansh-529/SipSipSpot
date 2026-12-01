@@ -59,7 +59,7 @@ export default function App() {
   )
 }
 
-function NotConfigured() {
+export function NotConfigured() {
   const [url, setUrl] = useState('')
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)

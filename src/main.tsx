@@ -4,7 +4,8 @@ import { HashRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { AuthProvider } from '@/hooks/useAuth'
-import App from './App'
+// Phase 1 = expense posting only. Switch back to './App' for the full café app.
+import App from './phase1/PhaseOneApp'
 import './index.css'
 
 const queryClient = new QueryClient({

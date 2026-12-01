@@ -17,8 +17,9 @@ elseif (-not $env:JAVA_HOME) { throw 'Install Android Studio (free) first: https
 if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk" }
 if (-not (Test-Path $env:ANDROID_HOME)) { throw "Android SDK not found at $env:ANDROID_HOME. Open Android Studio once and finish its setup wizard." }
 
-# Version code must go up for every APK you hand out, or phones refuse the update.
-if ($VersionCode -eq 0) { $VersionCode = [int]((Get-Date) - (Get-Date '2026-01-01')).TotalMinutes }
+# Version code: GitHub builds use their run number (1, 2, 3...). A local build defaults to 1 so the
+# GitHub builds can still install over it. Phones refuse an APK whose number is lower than the installed one.
+if ($VersionCode -eq 0) { $VersionCode = 1 }
 $env:VERSION_CODE = "$VersionCode"
 
 Write-Host '1/3 Building the web app...' -ForegroundColor Cyan
