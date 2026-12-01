@@ -18,6 +18,8 @@ type Source = 'partner' | 'both' | 'cafe'
 interface Investment {
   id: string; inv_date: string; title: string; category: Category; amount: number; source: Source
   partner_id: string | null; state: 'paid' | 'due'; paid_on: string | null; note: string | null
+  /** set on a part payment: the "still to pay" entry it was paid against */
+  parent_id?: string | null
 }
 
 const CATEGORIES: { value: Category; label: string }[] = [
@@ -108,12 +110,17 @@ export default function InvestmentsTab() {
             </div>
           ) : (
             <div className="space-y-2">
-              {data.map(i => (
+              {data.map(i => {
+                const partsPaid = data.filter(x => x.parent_id === i.id).reduce((s, x) => s + Number(x.amount), 0)
+                return (
                 <article key={i.id} className={cn('rounded-2xl border bg-white p-3', i.state === 'due' ? 'border-amber-300' : 'border-stone-200')}>
                   <button className="w-full text-left" onClick={() => setEditing(i)}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-semibold text-stone-800">{i.title}</div>
+                        <div className="font-semibold text-stone-800">
+                          {i.title}
+                          {i.parent_id && <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 align-middle text-[11px] font-semibold text-emerald-700">part payment</span>}
+                        </div>
                         <div className="mt-0.5 text-xs text-stone-500">
                           {format(parseISO(i.inv_date), 'd MMM yyyy')} · {catLabel(i.category)} · {whoPaid(i, partners)}
                         </div>
@@ -127,13 +134,26 @@ export default function InvestmentsTab() {
                     </div>
                     {i.note && <p className="mt-2 text-sm text-stone-600">{i.note}</p>}
                   </button>
+                  {partsPaid > 0 && (
+                    <div className="mt-2">
+                      <div className="flex justify-between text-xs text-stone-600">
+                        <span>Paid {inr(partsPaid, { whole: true })} of {inr(partsPaid + Number(i.amount), { whole: true })}</span>
+                        {i.state === 'due' && <span>{inr(i.amount, { whole: true })} left</span>}
+                      </div>
+                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-stone-100">
+                        <div className="h-full rounded-full bg-emerald-500"
+                          style={{ width: `${i.state === 'due' ? (partsPaid / (partsPaid + Number(i.amount))) * 100 : 100}%` }} />
+                      </div>
+                    </div>
+                  )}
                   {i.state === 'due' && (
                     <Button size="sm" variant="secondary" className="mt-2 w-full" onClick={() => setPaying(i)}>
-                      <Check className="size-4" /> Mark as paid
+                      <Check className="size-4" /> Pay
                     </Button>
                   )}
                 </article>
-              ))}
+                )
+              })}
             </div>
           )}
         </>
@@ -270,27 +290,47 @@ function InvestmentForm({ row, onClose }: { row?: Investment; onClose: () => voi
   )
 }
 
+/** Pay all or part of a "still to pay" entry. */
 function MarkPaid({ row, onClose }: { row: Investment; onClose: () => void }) {
   const qc = useQueryClient()
+  const [id] = useState(uuid)
+  const left = Number(row.amount)
+  const [amount, setAmount] = useState(String(left))
   const [date, setDate] = useState(today)
   const [source, setSource] = useState<Source>(row.source)
   const [partner, setPartner] = useState<string | null>(row.partner_id)
   const [busy, setBusy] = useState(false)
+  const n = Number(amount)
+  const tooMuch = isValidAmount(amount) && n > left
+  const valid = isValidAmount(amount) && !tooMuch && (source !== 'partner' || partner)
   async function save() {
     setBusy(true)
-    const { error } = await supabase.rpc('investment_mark_paid', { p_id: row.id, p_paid_on: date, p_source: source, p_partner: partner })
+    const { error } = await supabase.rpc('investment_pay', {
+      p_id: id, p_due: row.id, p_amount: amount, p_paid_on: date, p_source: source, p_partner: partner,
+    })
     setBusy(false)
     if (error) { toast.error(errorMessage(error)); return }
     qc.invalidateQueries({ queryKey: ['p1', 'investments'] })
-    toast.success(`${inr(row.amount, { whole: true })} marked as paid`)
+    toast.success(n >= left ? 'Fully paid 🎉' : `${inr(n, { whole: true })} paid · ${inr(left - n, { whole: true })} left`)
     onClose()
   }
   return (
-    <Sheet open onClose={onClose} title="Mark as paid" footer={
-      <Button size="lg" className="w-full" disabled={source === 'partner' && !partner} loading={busy} onClick={save}>Mark {inr(row.amount, { whole: true })} paid</Button>
+    <Sheet open onClose={onClose} title="Pay" footer={
+      <Button size="lg" className="w-full" disabled={!valid} loading={busy} onClick={save}>
+        {n >= left ? `Pay full ${inr(left, { whole: true })}` : isValidAmount(amount) ? `Pay ${inr(n, { whole: true })}` : 'Pay'}
+      </Button>
     }>
       <div className="space-y-3">
-        <p className="text-stone-600">{row.title}</p>
+        <p className="text-stone-600">{row.title} · <b>{inr(left, { whole: true })}</b> still to pay</p>
+        <Field label="Amount paying now" error={tooMuch && `Only ${inr(left, { whole: true })} is left to pay`}
+          hint={isValidAmount(amount) && n < left ? `${inr(left - n, { whole: true })} will still be left to pay` : undefined}>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">₹</span>
+            <Input autoFocus inputMode="decimal" className="pl-7 text-lg" value={amount}
+              onFocus={e => e.target.select()}
+              onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))} />
+          </div>
+        </Field>
         <Field label="Paid on"><Input type="date" value={date} max={today()} onChange={e => setDate(e.target.value)} /></Field>
         <WhoPaidPicker source={source} partner={partner} onChange={(s, p) => { setSource(s); setPartner(p) }} />
       </div>
