@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { format, isToday, isYesterday } from 'date-fns'
+import { format, isToday, isYesterday, parseISO } from 'date-fns'
+import { iso } from '@/lib/dates'
 import { BellOff, Download, KeyRound, LogOut, MoreVertical, Plus, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase, isDemo } from '@/lib/supabase'
@@ -120,8 +121,9 @@ function Totals({ uid }: { uid: string }) {
   )
 }
 
-function dayLabel(iso: string) {
-  const d = new Date(iso)
+/** label for an expense date (yyyy-MM-dd) */
+function dayLabel(day: string) {
+  const d = parseISO(day)
   if (isToday(d)) return 'Today'
   if (isYesterday(d)) return 'Yesterday'
   return format(d, 'EEE, d MMM')
@@ -135,7 +137,7 @@ function Feed({ uid, seenBefore }: { uid: string; seenBefore: string | null }) {
   const groups = useMemo(() => {
     const out: { label: string; posts: Post[]; total: string }[] = []
     for (const p of posts) {
-      const label = dayLabel(p.created_at)
+      const label = dayLabel(p.expense_date)
       const g = out[out.length - 1]
       if (g?.label === label) g.posts.push(p)
       else out.push({ label, posts: [p], total: '0' })
@@ -175,7 +177,11 @@ function Feed({ uid, seenBefore }: { uid: string; seenBefore: string | null }) {
                         <span className="font-semibold text-stone-800">{mine ? 'You' : name}</span>
                         {isNew && <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">NEW</span>}
                       </div>
-                      <div className="text-xs text-stone-500">{format(new Date(p.created_at), 'h:mm a')}</div>
+                      <div className="text-xs text-stone-500">
+                        {iso(new Date(p.created_at)) === p.expense_date
+                          ? format(new Date(p.created_at), 'h:mm a')
+                          : `added ${format(new Date(p.created_at), 'd MMM, h:mm a')}`}
+                      </div>
                     </div>
                     <div className="tabular text-lg font-semibold text-stone-900">{inr(p.total)}</div>
                     {mine && (
@@ -188,7 +194,7 @@ function Feed({ uid, seenBefore }: { uid: string; seenBefore: string | null }) {
                   <ul className="mt-2 space-y-0.5 border-t border-stone-100 pt-2 text-sm">
                     {p.items.map((it, i) => (
                       <li key={i} className="flex justify-between gap-3 text-stone-600">
-                        <span className="min-w-0 truncate">{it.name}</span>
+                        <span className="min-w-0 truncate">{it.name}{it.qty && <span className="text-stone-400"> · {it.qty}</span>}</span>
                         <span className="tabular shrink-0">{inr(it.price)}</span>
                       </li>
                     ))}
@@ -229,7 +235,7 @@ function DeletePost({ post, onClose }: { post: Post; onClose: () => void }) {
       </div>
     }>
       <p className="text-stone-600">
-        {inr(post.total)} · {post.items.map(i => i.name).join(', ')}
+        {inr(post.total)} · {dayLabel(post.expense_date)} · {post.items.map(i => i.name).join(', ')}
       </p>
       <p className="mt-2 text-sm text-stone-500">Use this for mistakes. It disappears for both of you.</p>
     </Sheet>

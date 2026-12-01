@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Loader2, Plus, X } from 'lucide-react'
+import { CalendarDays, Loader2, Plus, X } from 'lucide-react'
+import { format, parseISO, subDays } from 'date-fns'
+import { iso, today } from '@/lib/dates'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { uuid } from '@/lib/uuid'
@@ -10,8 +12,8 @@ import { cn } from '@/components/ui'
 import { useRecentItems } from './data'
 import { draftStore, notifyPartner } from './native'
 
-interface Row { key: string; name: string; price: string }
-const blank = (): Row => ({ key: uuid(), name: '', price: '' })
+interface Row { key: string; name: string; qty: string; price: string }
+const blank = (): Row => ({ key: uuid(), name: '', qty: '', price: '' })
 const filled = (r: Row) => r.name.trim() !== '' || r.price.trim() !== ''
 const complete = (r: Row) => r.name.trim() !== '' && isValidAmount(r.price)
 
@@ -21,18 +23,20 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
   const [rows, setRows] = useState<Row[]>(() => {
     try {
       const saved = JSON.parse(draftStore.get(uid) ?? 'null') as Row[] | null
-      if (Array.isArray(saved) && saved.some(filled)) return [...saved.filter(filled), blank()]
+      if (Array.isArray(saved) && saved.some(filled)) return [...saved.filter(filled).map(r => ({ ...r, qty: r.qty ?? '' })), blank()]
     } catch { /* no draft */ }
     return [blank()]
   })
   // One id per attempt: a retry after a network error can't post twice
   const [postId, setPostId] = useState(uuid)
   const [busy, setBusy] = useState(false)
+  const [date, setDate] = useState(today)
   const [showErrors, setShowErrors] = useState(false)
   const refs = useRef(new Map<string, HTMLInputElement>())
   const focusLater = useRef<string | null>(null)
 
   const nameRef = (k: string) => (el: HTMLInputElement | null) => { if (el) refs.current.set(`${k}:name`, el); else refs.current.delete(`${k}:name`) }
+  const qtyRef = (k: string) => (el: HTMLInputElement | null) => { if (el) refs.current.set(`${k}:qty`, el); else refs.current.delete(`${k}:qty`) }
   const priceRef = (k: string) => (el: HTMLInputElement | null) => { if (el) refs.current.set(`${k}:price`, el); else refs.current.delete(`${k}:price`) }
 
   // focus a field after React has rendered it
@@ -70,14 +74,14 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
   }
 
   /** Tap a suggestion: fills the empty row (or adds one) and jumps to its price. */
-  function pick(s: { name: string; price: number }) {
+  function pick(s: { name: string; qty?: string | null; price: number }) {
     const empty = rows.find(r => !filled(r))
     const price = fromPaise(toPaise(s.price)).replace(/\.00$/, '')
     if (empty) {
       focusLater.current = `${empty.key}:price`
-      update(empty.key, { name: s.name, price })
+      update(empty.key, { name: s.name, qty: s.qty ?? '', price })
     } else {
-      const r = { ...blank(), name: s.name, price }
+      const r = { ...blank(), name: s.name, qty: s.qty ?? '', price }
       focusLater.current = `${r.key}:price`
       setRows(rs => [...rs, r])
     }
@@ -89,8 +93,8 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
   async function post() {
     if (!ready) { setShowErrors(true); return }
     setBusy(true)
-    const items = used.map(r => ({ name: r.name.trim(), price: fromPaise(toPaise(r.price)) }))
-    const { error } = await supabase.rpc('post_expense', { p_id: postId, p_items: items })
+    const items = used.map(r => ({ name: r.name.trim(), qty: r.qty.trim(), price: fromPaise(toPaise(r.price)) }))
+    const { error } = await supabase.rpc('post_expense', { p_id: postId, p_items: items, p_date: date })
     setBusy(false)
     if (error) { toast.error(errorMessage(error)); return }
     notifyPartner(postId)
@@ -98,6 +102,7 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
     toast.success(`Posted ${inr(total)} · ${partnerName} will be notified`)
     qc.invalidateQueries({ queryKey: ['p1'] })
     setPostId(uuid())
+    setDate(today())
     onClose()
   }
 
@@ -118,6 +123,8 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
 
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-lg px-4 py-4">
+          <DatePick value={date} onChange={setDate} />
+
           {suggestions.length > 0 && (
             <div className="mb-4">
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-stone-500">Tap to add</p>
@@ -125,7 +132,7 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
                 {suggestions.map(s => (
                   <button key={s.name} type="button" onClick={() => pick(s)}
                     className="rounded-full border border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-700 active:bg-brand-50">
-                    {s.name} <span className="text-stone-400">{inr(s.price, { whole: Number(s.price) % 1 === 0 })}</span>
+                    {s.name}{s.qty ? ` · ${s.qty}` : ''} <span className="text-stone-400">{inr(s.price, { whole: Number(s.price) % 1 === 0 })}</span>
                   </button>
                 ))}
               </div>
@@ -137,14 +144,18 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
               const nameBad = showErrors && filled(r) && !r.name.trim()
               const priceBad = showErrors && filled(r) && !isValidAmount(r.price)
               return (
-                <div key={r.key} className="flex items-center gap-2">
-                  <input ref={nameRef(r.key)} value={r.name} placeholder={i === 0 ? 'Item (e.g. Milk)' : 'Item'}
+                <div key={r.key} className="flex items-center gap-1.5">
+                  <input ref={nameRef(r.key)} value={r.name} placeholder={i === 0 ? 'Item, e.g. Milk' : 'Item'}
                     autoCapitalize="sentences" autoComplete="off" enterKeyHint="next" maxLength={120}
                     onChange={e => update(r.key, { name: e.target.value })}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); refs.current.get(`${r.key}:price`)?.focus() } }}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); refs.current.get(`${r.key}:qty`)?.focus() } }}
                     className={cn('h-12 min-w-0 flex-1 rounded-xl border bg-white px-3 text-base focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200',
                       nameBad ? 'border-red-400' : 'border-stone-300')} />
-                  <div className="relative w-28 shrink-0">
+                  <input ref={qtyRef(r.key)} value={r.qty} placeholder="Qty" autoComplete="off" enterKeyHint="next" maxLength={20}
+                    aria-label="Quantity" onChange={e => update(r.key, { qty: e.target.value })}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); refs.current.get(`${r.key}:price`)?.focus() } }}
+                    className="h-12 w-[4.5rem] shrink-0 rounded-xl border border-stone-300 bg-white px-2 text-center text-base focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200" />
+                  <div className="relative w-24 shrink-0">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">₹</span>
                     <input ref={priceRef(r.key)} value={r.price} placeholder="0" inputMode="decimal" enterKeyHint="next"
                       onChange={e => update(r.key, { price: e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1') })}
@@ -182,6 +193,32 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
           </button>
         </div>
       </footer>
+    </div>
+  )
+}
+
+/** Today / Yesterday / any other day (never in the future). */
+function DatePick({ value, onChange }: { value: string; onChange: (d: string) => void }) {
+  const t = today()
+  const y = iso(subDays(new Date(), 1))
+  const other = value !== t && value !== y
+  const chip = (active: boolean) => cn('flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-medium',
+    active ? 'border-brand-600 bg-brand-600 text-white' : 'border-stone-300 bg-white text-stone-700 active:bg-stone-100')
+  return (
+    <div className="mb-4">
+      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-stone-500">Date</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={chip(value === t)} onClick={() => onChange(t)}>Today</button>
+        <button type="button" className={chip(value === y)} onClick={() => onChange(y)}>Yesterday</button>
+        {/* the real date input sits invisibly on top, so tapping opens the phone's calendar */}
+        <label className={cn(chip(other), 'relative')}>
+          <CalendarDays className="size-4" />
+          {other ? format(parseISO(value), 'EEE, d MMM') : 'Pick date'}
+          <input type="date" value={value} max={t} aria-label="Pick a date"
+            onChange={e => e.target.value && onChange(e.target.value > t ? t : e.target.value)}
+            className="absolute inset-0 cursor-pointer opacity-0" />
+        </label>
+      </div>
     </div>
   )
 }

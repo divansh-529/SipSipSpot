@@ -79,12 +79,12 @@ Deno.serve(async req => {
   const { data: post } = await admin.from('expense_posts')
     .update({ notified_at: new Date().toISOString() })
     .eq('id', postId).eq('posted_by', uid).eq('status', 'active').is('notified_at', null)
-    .select('id, business_id, total, item_count').maybeSingle()
+    .select('*').maybeSingle()
   if (!post) return json(200, { sent: 0, note: 'already notified or not your post' })
 
   const [{ data: me }, { data: items }, { data: others }] = await Promise.all([
     admin.from('profiles').select('full_name').eq('id', uid).single(),
-    admin.from('expense_post_items').select('name, price').eq('post_id', postId).order('position'),
+    admin.from('expense_post_items').select('*').eq('post_id', postId).order('position'),
     admin.from('profiles').select('id').eq('business_id', post.business_id).eq('active', true).neq('id', uid),
   ])
   const otherIds = (others ?? []).map(o => o.id)
@@ -93,8 +93,14 @@ Deno.serve(async req => {
   if (!tokens?.length) return json(200, { sent: 0, note: 'no phones registered' })
 
   const name = me?.full_name?.split(' ')[0] ?? 'Partner'
-  const list = (items ?? []).map(i => `${i.name} ${inr(i.price)}`)
-  const title = `${name} spent ${inr(post.total)}`
+  const list = (items ?? []).map(i => `${i.name}${i.qty ? ` (${i.qty})` : ''} ${inr(i.price)}`)
+  // say which day, unless it was today (India time)
+  const ist = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10)
+  const now = new Date()
+  const day = !post.expense_date || post.expense_date === ist(now) ? ''
+    : post.expense_date === ist(new Date(now.getTime() - 86400_000)) ? ' yesterday'
+    : ` on ${new Date(post.expense_date + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`
+  const title = `${name} spent ${inr(post.total)}${day}`
   const body = list.length <= 3 ? list.join(', ') : `${list.slice(0, 3).join(', ')} +${list.length - 3} more`
 
   const access = await googleAccessToken(sa)
