@@ -64,7 +64,7 @@ const sql = f => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8').replace
 async function freshDatabase() {
   await db.exec(`drop schema if exists public cascade; drop schema if exists auth cascade; drop schema if exists storage cascade; create schema public;`)
   await db.exec(STUBS)
-  for (const f of ['migrations/001_schema.sql', 'migrations/002_triggers.sql', 'migrations/003_security.sql', 'migrations/004_functions.sql', 'migrations/005_access.sql', 'migrations/006_phase1_expenses.sql', 'seed.sql']) await db.exec(sql(f))
+  for (const f of ['migrations/001_schema.sql', 'migrations/002_triggers.sql', 'migrations/003_security.sql', 'migrations/004_functions.sql', 'migrations/005_access.sql', 'migrations/006_phase1_expenses.sql', 'migrations/007_table_grants.sql', 'seed.sql']) await db.exec(sql(f))
   USERS = { ...BASE_USERS }
   saveUsers()
   for (const [email, u] of Object.entries(USERS))
