@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { format, isToday, isYesterday, parseISO } from 'date-fns'
 import { iso } from '@/lib/dates'
-import { BellOff, Download, KeyRound, LogOut, MoreVertical, Plus, Trash2, X } from 'lucide-react'
+import {
+  BellOff, Download, KeyRound, Landmark, LogOut, Menu as MenuIcon, MoreVertical, Plus, Receipt, Trash2, Users, X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase, isDemo } from '@/lib/supabase'
 import { inr, sumAmounts } from '@/lib/money'
@@ -11,25 +13,37 @@ import { useMe } from '@/hooks/useAuth'
 import { Button, ErrorBox, Sheet, Spinner, cn } from '@/components/ui'
 import AddExpense from './AddExpense'
 import StaffTab, { BottomButton } from './Staff'
+import InvestmentsTab from './Investments'
 import { PARTNERS, partnerFor, pinPassword, useFeed, useLiveExpenses, useNames, useTotals, type Post } from './data'
 import {
   VERSION_CODE, dismissedUpdate, downloadUpdate, isNative, lastSeen, setupPush, signOut, useUpdate, type Release,
 } from './native'
 
-type Tab = 'expenses' | 'staff'
+const PAGES = [
+  { key: 'expenses', label: 'Expenses', icon: Receipt },
+  { key: 'staff', label: 'Staff', icon: Users },
+  { key: 'investments', label: 'Investments', icon: Landmark },
+] as const
+type Tab = (typeof PAGES)[number]['key']
 
 export default function Home() {
   const { uid, profile } = useMe()
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [tab, setTab] = useState<Tab>(() => {
-    try { return localStorage.getItem('sss_tab') === 'staff' ? 'staff' : 'expenses' } catch { return 'expenses' }
+    try {
+      const saved = localStorage.getItem('sss_tab')
+      return PAGES.some(p => p.key === saved) ? saved as Tab : 'expenses'
+    } catch { return 'expenses' }
   })
+  const [drawer, setDrawer] = useState(false)
   const pickTab = (t: Tab) => {
     setTab(t)
+    setDrawer(false)
     try { localStorage.setItem('sss_tab', t) } catch { /* ignore */ }
     window.scrollTo(0, 0)
   }
+  const page = PAGES.find(p => p.key === tab)!
   const [menu, setMenu] = useState(false)
   const [push, setPush] = useState<'on' | 'denied' | 'unavailable' | null>(null)
   const me = profile.full_name.split(' ')[0]
@@ -53,26 +67,51 @@ export default function Home() {
   return (
     <div className="min-h-full">
       <header className="pt-safe sticky top-0 z-30 border-b border-stone-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-lg items-center gap-2 px-4">
-          <img src="./icon.svg" alt="" className="size-7" />
-          <span className="font-semibold text-brand-800">Sip Sip Spot</span>
+        <div className="mx-auto flex h-14 max-w-lg items-center gap-1 px-2">
+          <button onClick={() => setDrawer(true)} aria-label="Open menu" className="rounded-full p-2 text-stone-700 active:bg-stone-100">
+            <MenuIcon className="size-6" />
+          </button>
+          <span className="text-lg font-semibold text-brand-800">{page.label}</span>
           {isDemo && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">DEMO</span>}
-          <button onClick={() => setMenu(true)} aria-label="Menu"
-            className="ml-auto flex items-center gap-2 rounded-full py-1 pl-1 pr-2 active:bg-stone-100">
+          <button onClick={() => setMenu(true)} aria-label="Account"
+            className="ml-auto rounded-full p-1 active:bg-stone-100">
             <Avatar name={me} size="sm" />
-            <MoreVertical className="size-4 text-stone-500" />
           </button>
         </div>
-        <div className="mx-auto flex max-w-lg gap-1 px-4 pb-2">
-          {(['expenses', 'staff'] as const).map(t => (
-            <button key={t} onClick={() => pickTab(t)}
-              className={cn('flex-1 rounded-xl py-2 text-sm font-semibold',
-                tab === t ? 'bg-brand-600 text-white' : 'bg-stone-100 text-stone-600 active:bg-stone-200')}>
-              {t === 'expenses' ? 'Expenses' : 'Staff'}
-            </button>
-          ))}
-        </div>
       </header>
+
+      {drawer && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="animate-fade absolute inset-0 bg-stone-900/40" onClick={() => setDrawer(false)} />
+          <nav className="pt-safe pb-safe animate-slide-in absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
+            <div className="flex items-center gap-3 border-b border-stone-100 px-4 py-4">
+              <img src="./icon.svg" alt="" className="size-10" />
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-brand-800">Sip Sip Spot</div>
+                <div className="text-xs text-stone-500">Signed in as {me}</div>
+              </div>
+              <button onClick={() => setDrawer(false)} className="rounded-full p-2 text-stone-500 active:bg-stone-100" aria-label="Close menu">
+                <X className="size-5" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-1 overflow-y-auto p-3">
+              {PAGES.map(p => (
+                <button key={p.key} onClick={() => pickTab(p.key)}
+                  className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-base font-medium',
+                    tab === p.key ? 'bg-brand-50 text-brand-700' : 'text-stone-700 active:bg-stone-100')}>
+                  <p.icon className="size-5" /> {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="border-t border-stone-100 p-3">
+              <button onClick={() => { setDrawer(false); setMenu(true) }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-medium text-stone-700 active:bg-stone-100">
+                <Avatar name={me} size="sm" /> My account
+              </button>
+            </div>
+          </nav>
+        </div>
+      )}
 
       <main className="mx-auto max-w-lg px-4 pb-32 pt-4">
         <UpdateBanner />
@@ -82,7 +121,7 @@ export default function Home() {
             <span>Notifications are off, so you won’t hear when {partnerName} posts. Turn them on in Android Settings → Apps → Sip Sip Spot → Notifications.</span>
           </div>
         )}
-        {tab === 'staff' ? <StaffTab /> : (
+        {tab === 'staff' ? <StaffTab /> : tab === 'investments' ? <InvestmentsTab /> : (
           <>
             <Totals uid={uid} />
             <Feed uid={uid} seenBefore={seenBefore} />
