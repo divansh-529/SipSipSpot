@@ -198,7 +198,7 @@ export default function AddExpense({ uid, partnerName, onClose }: { uid: string;
 }
 
 /** Today / Yesterday / any other day (never in the future). */
-function DatePick({ value, onChange }: { value: string; onChange: (d: string) => void }) {
+export function DatePick({ value, onChange }: { value: string; onChange: (d: string) => void }) {
   const t = today()
   const y = iso(subDays(new Date(), 1))
   const other = value !== t && value !== y

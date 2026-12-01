@@ -14,6 +14,9 @@ interface Summary {
   expenses: { total: number; count: number }
   salaries: { total: number; staff: number; paid_out: number }
   bills: { total: number; by_category: { category: string; total: number }[] }
+  /** added with daily sales; missing until 013_daily_sales.sql is run */
+  sales?: { total: number; orders: number }
+  profit?: number
 }
 interface TrendPoint { month: string; total: number; expenses: number; salaries: number; bills: number }
 
@@ -67,6 +70,20 @@ export default function MonthlyTotalTab() {
           ))}
         </div>
       </section>
+
+      {s.sales && (
+        <section className="mb-4 rounded-2xl bg-white p-3 ring-1 ring-stone-200">
+          <div className="flex justify-between text-sm"><span className="text-stone-600">Sales ({Number(s.sales.orders).toLocaleString('en-IN')} orders)</span><span className="tabular font-medium">{inr(s.sales.total, { whole: true })}</span></div>
+          <div className="flex justify-between text-sm"><span className="text-stone-600">− Total spent</span><span className="tabular font-medium">{inr(total, { whole: true })}</span></div>
+          <div className="mt-1 flex justify-between border-t border-stone-100 pt-1">
+            <span className="font-semibold">{Number(s.profit) >= 0 ? 'Profit' : 'Loss'}</span>
+            <span className={cn('tabular text-lg font-bold', Number(s.profit) >= 0 ? 'text-emerald-700' : 'text-red-700')}>
+              {inr(Math.abs(Number(s.profit)), { whole: true })}
+            </span>
+          </div>
+          {Number(s.sales.total) === 0 && <p className="mt-1 text-xs text-stone-500">Enter daily sales on the Daily sales page to see profit.</p>}
+        </section>
+      )}
 
       <section className="mb-4 rounded-2xl bg-white p-3 ring-1 ring-stone-200">
         <h3 className="mb-2 font-semibold">Where the money went</h3>
