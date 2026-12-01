@@ -81,28 +81,49 @@ jobs:
           set -euo pipefail
           SB_URL="${SB_URL_SECRET:-$(grep '^VITE_SUPABASE_URL=' .env.production | cut -d= -f2- | tr -d '\r')}"
           SB_URL="${SB_URL%/}"
-          # New-style secret keys (sb_secret_...) go only in "apikey"; legacy JWT keys also as Bearer.
+          SB_SECRET="$(printf '%s' "$SB_SECRET" | tr -d '[:space:]')"
+          fail() { echo "::error::$*" >&2; exit 1; }
+
+          # Make sure the secret is the right kind of key before using it
+          case "$SB_SECRET" in
+            sb_secret_*) ;;
+            sb_publishable_*) fail "SUPABASE_SERVICE_ROLE_KEY holds the PUBLISHABLE key. Replace it with the SECRET key (starts with sb_secret_) from Supabase -> Project Settings -> API Keys." ;;
+            eyJ*)
+              ROLE=$(node -e 'try{console.log(JSON.parse(Buffer.from(process.argv[1].split(".")[1],"base64url")).role)}catch{console.log("?")}' "$SB_SECRET")
+              [ "$ROLE" = service_role ] || fail "SUPABASE_SERVICE_ROLE_KEY is the '$ROLE' key. Use the service_role key (Legacy API Keys tab) or the sb_secret_ key." ;;
+            *) fail "SUPABASE_SERVICE_ROLE_KEY doesn't look like a Supabase key (expected sb_secret_... or eyJ...)." ;;
+          esac
+
+          # New-style secret keys go only in "apikey"; legacy JWT keys also as Bearer.
           AUTH=(-H "apikey: $SB_SECRET")
           [[ "$SB_SECRET" != sb_* ]] && AUTH+=(-H "Authorization: Bearer $SB_SECRET")
           FILE="SipSipSpot-$VERSION_CODE.apk"
 
-          curl -fsS -X POST "$SB_URL/storage/v1/object/app-releases/$FILE" "${AUTH[@]}" \
+          # call <what> <curl args...>: prints the response, or Supabase's error message and stops
+          call() {
+            local what=$1; shift
+            local out; out=$(mktemp)
+            local code; code=$(curl -sS -o "$out" -w '%{http_code}' "$@" "${AUTH[@]}")
+            if [ "$code" -ge 300 ]; then fail "$what failed (HTTP $code): $(head -c 500 "$out")"; fi
+            cat "$out"
+          }
+
+          call "Uploading the APK" -X POST "$SB_URL/storage/v1/object/app-releases/$FILE" \
             -H "Content-Type: application/vnd.android.package-archive" -H "x-upsert: true" \
             --data-binary @release/SipSipSpot.apk > /dev/null
 
           NOTES="$(git log -1 --pretty=%B | head -c 500)"
           jq -n --argjson code "$VERSION_CODE" --arg name "1.$VERSION_CODE" \
                 --arg url "$SB_URL/storage/v1/object/public/app-releases/$FILE" --arg notes "$NOTES" \
-                '{version_code: $code, version_name: $name, apk_url: $url, notes: $notes}' |
-          curl -fsS -X POST "$SB_URL/rest/v1/app_releases" "${AUTH[@]}" \
-            -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" -d @-
+                '{version_code: $code, version_name: $name, apk_url: $url, notes: $notes}' > release.json
+          call "Saving the release info" -X POST "$SB_URL/rest/v1/app_releases" \
+            -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" -d @release.json
 
-          # keep only the 3 newest APKs (free storage is 1 GB)
-          OLD=$(curl -fsS -X POST "$SB_URL/storage/v1/object/list/app-releases" "${AUTH[@]}" -H "Content-Type: application/json" \
-                  -d '{"prefix":"","limit":100,"sortBy":{"column":"created_at","order":"desc"}}' |
-                jq -c '[.[3:][] | .name]')
+          # keep only the 3 newest APKs (free storage is 1 GB); a failure here doesn't matter
+          OLD=$(call "Listing old APKs" -X POST "$SB_URL/storage/v1/object/list/app-releases" -H "Content-Type: application/json" \
+                  -d '{"prefix":"","limit":100,"sortBy":{"column":"created_at","order":"desc"}}' | jq -c '[.[3:][] | .name]') || OLD='[]'
           if [ "$OLD" != "[]" ]; then
-            jq -n --argjson p "$OLD" '{prefixes: $p}' |
-            curl -fsS -X DELETE "$SB_URL/storage/v1/object/app-releases" "${AUTH[@]}" -H "Content-Type: application/json" -d @- > /dev/null
+            jq -n --argjson p "$OLD" '{prefixes: $p}' > old.json
+            call "Removing old APKs" -X DELETE "$SB_URL/storage/v1/object/app-releases" -H "Content-Type: application/json" -d @old.json > /dev/null || true
           fi
           echo "Published version 1.$VERSION_CODE"
