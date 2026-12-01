@@ -201,6 +201,18 @@ begin
   end if;
 end $$;
 
+-- The server key (service_role) is used by the GitHub build (app_releases) and by the
+-- notify-expense function (posts, items, names, phone tokens). Newer Supabase projects
+-- don't grant it new tables automatically.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant select, insert, update, delete on public.app_releases, public.expense_posts,
+      public.expense_post_items, public.push_tokens to service_role;
+    grant select on public.profiles to service_role;
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------------------
 -- Approve the two partner logins (does nothing until they exist)
 -- ---------------------------------------------------------------------------
